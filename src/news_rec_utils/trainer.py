@@ -31,8 +31,10 @@ from .data_model_helper import (
 from .data_utils import (
     ClassificationTrainDataset,
     FinalAttentionTrainDataset,
+    FinalAttentionTrainInfoNCEDataset,
     attention_attention_train_collate_fn,
     final_attention_train_collate_fn,
+    final_attention_train_infonce_collate_fn,
     rank_group_preds,
 )
 from .evaluation import score
@@ -474,34 +476,34 @@ class AttentionTrainer:
         #     lr=1e-5,
         # )
 
-        self.loss_fn = torch.nn.MarginRankingLoss(2)
-        # self.loss_fn = torch.nn.CrossEntropyLoss()
+        # self.loss_fn = torch.nn.MarginRankingLoss(2)
+        self.loss_fn = torch.nn.CrossEntropyLoss()
         self.train_batch_size = 512  # get_attention_train_batch_size(
         # self.attention_model, self.optimizer
         # )
         print(f"Batch size for training Attention model is {self.train_batch_size}")
 
-        self.train_dataset = FinalAttentionTrainDataset(
-            history_rev_index=train_history_rev_index,
-            history_len_list=train_history_len_list,
-            news_rev_index=train_news_rev_index,
-            impression_len_list=train_impression_len_list,
-            labels=train_labels,
-            batch_size=self.train_batch_size,
-            max_neg_raio=max_neg_ratio,
-            max_pos_ratio=max_pos_ratio,
-            rng=self.rng,
-        )
-        # self.train_dataset = FinalAttentionTrainInfoNCEDataset(
+        # self.train_dataset = FinalAttentionTrainDataset(
         #     history_rev_index=train_history_rev_index,
         #     history_len_list=train_history_len_list,
         #     news_rev_index=train_news_rev_index,
         #     impression_len_list=train_impression_len_list,
         #     labels=train_labels,
         #     batch_size=self.train_batch_size,
-        #     num_neg_per_pos=4,
+        #     max_neg_raio=max_neg_ratio,
+        #     max_pos_ratio=max_pos_ratio,
         #     rng=self.rng,
         # )
+        self.train_dataset = FinalAttentionTrainInfoNCEDataset(
+            history_rev_index=train_history_rev_index,
+            history_len_list=train_history_len_list,
+            news_rev_index=train_news_rev_index,
+            impression_len_list=train_impression_len_list,
+            labels=train_labels,
+            batch_size=self.train_batch_size,
+            num_neg_per_pos=4,
+            rng=self.rng,
+        )
         self.train_news_embeddings = train_news_embeddings
         if isinstance(train_query_news_embeddings, torch.Tensor):
             self.train_query_news_embeddings = train_query_news_embeddings
@@ -545,8 +547,8 @@ class AttentionTrainer:
             pin_memory=True,
             num_workers=NUM_WORKERS,
             shuffle=False,
-            collate_fn=final_attention_train_collate_fn,
-            # collate_fn=final_attention_train_infonce_collate_fn,
+            # collate_fn=final_attention_train_collate_fn,
+            collate_fn=final_attention_train_infonce_collate_fn,
         )
         # account_url = os.environ["ACCOUNT_URL"]
         # container_name = os.environ["CONTAINER_NAME"]
@@ -597,30 +599,30 @@ class AttentionTrainer:
             #     )
             # ).squeeze()
 
-            res = F.cosine_similarity(
-                outputs[history_rev_index.repeat(2).to(DEVICE)],
-                self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
-            )
+            # res = F.cosine_similarity(
+            #     outputs[history_rev_index.repeat(2).to(DEVICE)],
+            #     self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
+            # )
             # res = F.cosine_similarity(
             #     outputs[history_rev_index.repeat(2).to(DEVICE)],
             #     self.attention_model.add_embedding(
             #         self.train_news_embeddings[news_ind_pos_neg].to(DEVICE)
             #     ),
             # )
-            # res = F.cosine_similarity(
-            #     outputs[history_rev_index.unsqueeze(-1).to(DEVICE)],
-            #     self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
-            #     dim=-1,
-            # )
-            # res[news_ind_pos_neg < 0] = torch.tensor(float("-inf"))
-
-            loss = self.loss_fn(
-                *torch.chunk(res, 2),
-                torch.tensor([1], device=DEVICE, dtype=torch.float32),
+            res = F.cosine_similarity(
+                outputs[history_rev_index.unsqueeze(-1).to(DEVICE)],
+                self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
+                dim=-1,
             )
+            res[news_ind_pos_neg < 0] = torch.tensor(float("-inf"))
+
             # loss = self.loss_fn(
-            #     res, torch.zeros(len(res), device=DEVICE, dtype=torch.int64)
+            #     *torch.chunk(res, 2),
+            #     torch.tensor([1], device=DEVICE, dtype=torch.float32),
             # )
+            loss = self.loss_fn(
+                res, torch.zeros(len(res), device=DEVICE, dtype=torch.int64)
+            )
             loss.backward()
             torch.nn.utils.clip_grad_norm_(
                 self.attention_model.parameters(),
