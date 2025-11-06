@@ -22,8 +22,12 @@ from .modeling_utils import (
     get_attn_pool_modelv5,
     get_classification_head,
     get_final_attention_model,
+    get_mean_model,
     get_new_attention_model,
     get_reducing_model,
+    get_soft_attn_model,
+    get_soft_attn_modelv6,
+    get_soft_attn_modelv7,
     get_token_attn_model,
     get_weighted_sum_model,
 )
@@ -493,6 +497,9 @@ class AttentionComponent(PipelineComponent):
 
     def __init__(
         self,
+        attention_model_type: Optional[str] = None,
+        embedding_dim: int = -1,
+        learning_rate: float = -1,
         attention_model_path: Optional[Path] = None,
         log_dir: Optional[Path] = None,
         ckpt_dir: Optional[Path] = None,
@@ -513,8 +520,24 @@ class AttentionComponent(PipelineComponent):
         # self.attention_model = get_mean_model()
         # self.attention_model = get_attn_pool_modelv2()
         # self.attention_model = get_attn_pool_modelv3()
-        self.attention_model = get_attn_pool_modelv5(attention_model_path)
+        if attention_model_type == "Mean_model":
+            self.attention_model = get_mean_model(attention_model_path)
+        elif attention_model_type == "Soft_Attention":
+            self.attention_model = get_soft_attn_model(
+                attention_model_path, embedding_dim
+            )
+        elif attention_model_type == "Dense+Soft_Attention":
+            self.attention_model = get_soft_attn_modelv6(
+                attention_model_path, embedding_dim
+            )
+        elif attention_model_type == "Attention+Soft_Attention":
+            self.attention_model = get_soft_attn_modelv7(
+                attention_model_path, embedding_dim
+            )
+        else:
+            self.attention_model = get_attn_pool_modelv5(attention_model_path)
         # self.attention_model = get_attn_pool_model()
+        self.learning_rate = learning_rate
         self.num_epochs = num_epochs
         self.exp_name = exp_name
         self.rng = rng
@@ -604,8 +627,8 @@ class AttentionComponent(PipelineComponent):
         check_req_keys(self.train_required_keys, context_dict)
         check_req_keys(self.train_required_keys, val_context_dict)
 
-        imp_len_list = list(context_dict["impression_len_list"])
-        val_imp_len_list = list(val_context_dict["impression_len_list"])
+        # imp_len_list = list(context_dict["impression_len_list"])
+        # val_imp_len_list = list(val_context_dict["impression_len_list"])
         attention_weight_trainer = AttentionTrainer(
             attention_model=self.attention_model,
             train_history_rev_index=context_dict["history_rev_ind_array"][0],
@@ -702,6 +725,7 @@ class AttentionComponent(PipelineComponent):
             #     ],
             #     dim=-1,
             # ),
+            lr=self.learning_rate,
         )
         attention_weight_trainer.train(self.num_epochs)
         if self.ckpt_dir:

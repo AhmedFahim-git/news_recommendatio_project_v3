@@ -460,15 +460,18 @@ class AttentionTrainer:
         rng: np.random.Generator = np.random.default_rng(1234),
         train_query_news_embeddings: Optional[torch.Tensor] = None,
         val_query_news_embeddings: Optional[torch.Tensor] = None,
+        lr: float = 1e-5,
     ):
         self.rng = rng
         self.log_dir = log_dir
         self.exp_name = exp_name
         self.ckpt_dir = ckpt_dir
         self.attention_model = attention_model
+        if lr < 0:
+            lr = 1e-5
         self.optimizer = AdamW(
             self.attention_model.parameters(),
-            lr=1e-5,
+            lr=lr,
         )
 
         # self.optimizer = AdamW(

@@ -1,35 +1,32 @@
-from typing import Optional, Callable
-from pathlib import Path
+import gc
+import io
 import os
+import sqlite3
 from collections.abc import Iterable
 from contextlib import nullcontext
-import gc
-import sqlite3
-import io
+from pathlib import Path
+from typing import Callable, Optional
+
 import torch
 import torch.nn.functional as F
-from torch.utils.data import Dataset, DataLoader
-from transformers.modeling_outputs import (
-    BaseModelOutputWithPooling,
-    BaseModelOutputWithPast,
-)
-from transformers.tokenization_utils import BatchEncoding
-from transformers import AutoModel, AutoTokenizer, AutoConfig
+from torch.utils.data import DataLoader, Dataset
+from tqdm import tqdm
+from transformers import AutoConfig, AutoModel, AutoTokenizer
 from transformers.modeling_utils import PreTrainedModel
-from tqdm import tqdm, trange
+from transformers.tokenization_utils import BatchEncoding
+
+from .attention import MyAttention, MyAttention2, MyEncoder, NewAttention
+from .batch_size_finder import get_nv_embed_batch_size, get_text_inference_batch_size
 from .config import (
     DEVICE,
     EMBEDDING_DIM,
-    NUM_WORKERS,
     NEWS_TEXT_MAXLEN,
-    IMPRESSION_MAXLEN,
-    QUERY_INSTRUCTION,
-    TORCH_DTYPE,
-    REDUCED_DIM,
     NUM_HIDDEN_LAYERS,
+    NUM_WORKERS,
+    QUERY_INSTRUCTION,
+    REDUCED_DIM,
+    TORCH_DTYPE,
 )
-from .attention import NewAttention, MyEncoder, MyAttention2, MyAttention
-from .batch_size_finder import get_text_inference_batch_size, get_nv_embed_batch_size
 from .latent_attention import LatentAttentionModel
 
 
@@ -560,13 +557,13 @@ class FinalAttention(torch.nn.Module):
 #         return (x * weights).sum(dim=1)
 
 
-def get_mean_model(model_path: Optional[Path] = None):
+def get_mean_model(model_path: Optional[Path] = None, reduced_dim=REDUCED_DIM):
     model = MeanModel()
     return model.to(DEVICE)
 
 
-def get_soft_attn_model(model_path: Optional[Path] = None):
-    model = SoftAttention(reduced_dim=REDUCED_DIM, hidden_dim=200)
+def get_soft_attn_model(model_path: Optional[Path] = None, reduced_dim=REDUCED_DIM):
+    model = SoftAttention(reduced_dim=reduced_dim, hidden_dim=200)
     if model_path:
         model.load_state_dict(torch.load(model_path, weights_only=True))
     return model.to(DEVICE)
@@ -600,15 +597,15 @@ def get_soft_attn_modelv5(model_path: Optional[Path] = None):
     return model.to(DEVICE)
 
 
-def get_soft_attn_modelv6(model_path: Optional[Path] = None):
-    model = SoftAttentionv6(reduced_dim=REDUCED_DIM, hidden_dim=200)
+def get_soft_attn_modelv6(model_path: Optional[Path] = None, reduced_dim=REDUCED_DIM):
+    model = SoftAttentionv6(reduced_dim=reduced_dim, hidden_dim=200)
     if model_path:
         model.load_state_dict(torch.load(model_path, weights_only=True))
     return model.to(DEVICE)
 
 
-def get_soft_attn_modelv7(model_path: Optional[Path] = None):
-    model = SoftAttentionv7(reduced_dim=REDUCED_DIM, hidden_dim=200)
+def get_soft_attn_modelv7(model_path: Optional[Path] = None, reduced_dim=REDUCED_DIM):
+    model = SoftAttentionv7(reduced_dim=reduced_dim, hidden_dim=200)
     if model_path:
         model.load_state_dict(torch.load(model_path, weights_only=True))
     return model.to(DEVICE)
@@ -782,7 +779,6 @@ def get_model_eval(
     dataloader: DataLoader,
     model: torch.nn.Module,
 ) -> torch.Tensor:
-
     result_list = []
     model.eval()
     with torch.no_grad():
