@@ -1,44 +1,42 @@
+import sqlite3
 from functools import partial
 from typing import Iterable, Optional
-import sqlite3
+
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import DataLoader
 import torch.nn.functional as F
-from .data_utils import (
-    NewsTextDataset,
-    eval_collate_fn,
-    EmbeddingDataset,
-    FinalAttentionEvalDataset,
-    final_attention_eval_collate_fn,
-    rank_group_preds,
-    group_items,
-    TokenAttnEvalDataset,
-    token_attention_eval_collate_fn,
+from torch.utils.data import DataLoader
+
+from .batch_size_finder import (
+    get_token_attention_inference_batch_size,
 )
 from .config import (
+    DEVICE,
     NEWS_TEXT_MAXLEN,
     NUM_WORKERS,
-    DEVICE,
     QUERY_INSTRUCTION,
 )
-from .modeling_utils import (
-    get_model_and_tokenizer,
-    get_embed_from_model,
-    get_model_eval,
-    ClassificationHead,
-    FinalAttention,
-    WeightedSumModel,
-    store_embed_from_model,
-    get_token_attn_model,
-    get_nvembed_model,
-    get_nv_embeds,
+from .data_utils import (
+    EmbeddingDataset,
+    FinalAttentionEvalDataset,
+    NewsTextDataset,
+    TokenAttnEvalDataset,
+    eval_collate_fn,
+    final_attention_eval_collate_fn,
+    group_items,
+    rank_group_preds,
+    token_attention_eval_collate_fn,
 )
-from .batch_size_finder import (
-    get_classification_inference_batch_size,
-    get_attention_inference_batch_size,
-    get_token_attention_inference_batch_size,
+from .modeling_utils import (
+    WeightedSumModel,
+    get_embed_from_model,
+    get_model_and_tokenizer,
+    get_model_eval,
+    get_nv_embeds,
+    get_nvembed_model,
+    get_token_attn_model,
+    store_embed_from_model,
 )
 
 
@@ -122,8 +120,8 @@ def get_final_attention_eval(
     model: torch.nn.Module,
 ):
     attention_dataset = FinalAttentionEvalDataset(history_rev_index, history_len_list)
-    batch_size = int(get_attention_inference_batch_size(model) * 0.25)
-    # batch_size = 200
+    # batch_size = int(get_attention_inference_batch_size(model) * 0.25)
+    batch_size = 200
     print(f"Batch size for attention model inference {batch_size}")
     attention_dataloader = DataLoader(
         attention_dataset,
@@ -147,12 +145,12 @@ def get_cos_sim_reduce_scores(
     reduce_model: torch.nn.Module,
     query_news_embeddings: Optional[torch.Tensor] = None,
 ):
-    assert len(history_len_list) == len(
-        impression_len_list
-    ), "Number of rows should be consistent"
-    assert sum(impression_len_list) == len(
-        news_rev_index
-    ), "Number of impressions should match length of impression list"
+    assert len(history_len_list) == len(impression_len_list), (
+        "Number of rows should be consistent"
+    )
+    assert sum(impression_len_list) == len(news_rev_index), (
+        "Number of impressions should match length of impression list"
+    )
     news_embeddings = get_reduced_dim_embeds(news_embeddings, reduce_model)
     if isinstance(query_news_embeddings, torch.Tensor):
         history_embeds = get_final_attention_eval(
@@ -186,12 +184,12 @@ def get_cos_sim_scores(
     model: torch.nn.Module,
     query_news_embeddings: Optional[torch.Tensor] = None,
 ):
-    assert len(history_len_list) == len(
-        impression_len_list
-    ), "Number of rows should be consistent"
-    assert sum(impression_len_list) == len(
-        news_rev_index
-    ), "Number of impressions should match length of impression list"
+    assert len(history_len_list) == len(impression_len_list), (
+        "Number of rows should be consistent"
+    )
+    assert sum(impression_len_list) == len(news_rev_index), (
+        "Number of impressions should match length of impression list"
+    )
     if isinstance(query_news_embeddings, torch.Tensor):
         history_embeds = get_final_attention_eval(
             history_rev_index, history_len_list, query_news_embeddings, model
