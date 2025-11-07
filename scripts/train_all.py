@@ -26,6 +26,7 @@ def main():
     for _, data in exp_list_df.iterrows():
         exp_name = data["ID"]
         name_parts = exp_name.split("::")
+        exp_name = exp_name + "_Classification"
 
         # exp_name = "Qwen/Qwen3-Embedding-8B_title_50_EOS_Query_Query_Attention Poolingv5_MarginRankingLoss"
 

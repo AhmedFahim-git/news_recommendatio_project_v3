@@ -1,26 +1,25 @@
-from pathlib import Path
-from typing import Optional
 import argparse
-import json
-from typing import Any, Callable
-from collections.abc import Sequence, Iterable
-from abc import ABC, abstractmethod
-import sqlite3
-import joblib
-from contextlib import closing
 import io
-import pandas as pd
+import json
+from abc import ABC, abstractmethod
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+import joblib
 import numpy as np
-from scipy.stats import rankdata
-from tqdm import tqdm, trange
+import pandas as pd
 import torch
+from scipy.stats import rankdata
 from torch.utils.data import Dataset
+from tqdm import tqdm, trange
 from transformers.tokenization_utils_fast import (
+    BatchEncoding,
     PreTrainedTokenizer,
     PreTrainedTokenizerFast,
-    BatchEncoding,
 )
-from .config import DataSubset, NewsDataset, IMPRESSION_MAXLEN, NEWS_TEXT_MAXLEN
+
+from .config import IMPRESSION_MAXLEN, NEWS_TEXT_MAXLEN, DataSubset, NewsDataset
 
 
 def load_dataset(
@@ -514,6 +513,70 @@ class FinalAttentionEvalDataset(Dataset):
         return self.group_history[idx]
 
 
+class FinalAttentionTrainClassificationDataset(Dataset):
+    def __init__(
+        self,
+        history_rev_index: np.ndarray,
+        history_len_list: np.ndarray,
+        news_rev_index: np.ndarray,
+        impression_len_list: np.ndarray,
+        labels: np.ndarray,
+        batch_size: int,
+        rng=np.random.default_rng(1234),
+    ):
+        assert len(history_len_list) == len(impression_len_list), (
+            "Number of rows should match between history and news"
+        )
+        assert sum(impression_len_list) == len(news_rev_index), (
+            "Number of impressions should match length of impression list"
+        )
+        self.group_history = group_items(history_rev_index, history_len_list)
+        self.batch_size = batch_size
+        self.labels = labels
+        self.news_rev_index = news_rev_index
+        self.impression_len_list = impression_len_list
+        self.rng = rng
+        self.reset()
+
+    def __len__(self):
+        return len(self.pos_neg_indices)
+
+    def __getitem__(self, idx):
+        return (
+            self.group_history[self.pos_neg_indices[idx, -1]],
+            self.pos_neg_indices[idx, :-1],
+        )
+
+    def reset(self):
+        permuted_index = self.rng.permutation(len(self.labels))
+        expanded_permuted_index = np.repeat(
+            permuted_index, self.impression_len_list[permuted_index]
+        )
+        extended_news_rev_ind = np.concatenate(
+            group_items(self.news_rev_index, self.impression_len_list)[permuted_index]
+        )
+        pos_neg_indices = np.stack(
+            [
+                extended_news_rev_ind,
+                np.concatenate(self.labels[permuted_index]),
+                expanded_permuted_index,
+            ]
+        )
+
+        num_batches = -(pos_neg_indices.shape[1] // -self.batch_size)
+        permuted_list = self.rng.permutation(num_batches - 1).tolist() + [
+            num_batches - 1
+        ]
+        final_index = np.concatenate(
+            [
+                np.arange(i * self.batch_size, (i + 1) * self.batch_size)
+                for i in permuted_list
+            ]
+        )[: pos_neg_indices.shape[1]]
+        pos_neg_indices = pos_neg_indices[:, final_index]
+        self.pos_neg_indices = pos_neg_indices.T
+
+
 class FinalAttentionTrainInfoNCEDataset(Dataset):
     def __init__(
         self,
@@ -529,12 +592,12 @@ class FinalAttentionTrainInfoNCEDataset(Dataset):
         # history_maxlen: Optional[int] = None,
         rng=np.random.default_rng(1234),
     ):
-        assert len(history_len_list) == len(
-            impression_len_list
-        ), "Number of rows should match between history and news"
-        assert sum(impression_len_list) == len(
-            news_rev_index
-        ), "Number of impressions should match length of impression list"
+        assert len(history_len_list) == len(impression_len_list), (
+            "Number of rows should match between history and news"
+        )
+        assert sum(impression_len_list) == len(news_rev_index), (
+            "Number of impressions should match length of impression list"
+        )
         self.group_history = group_items(history_rev_index, history_len_list)
         self.batch_size = batch_size
         self.labels = labels
@@ -597,12 +660,12 @@ class FinalAttentionTrainDataset(Dataset):
         # history_maxlen: Optional[int] = None,
         rng=np.random.default_rng(1234),
     ):
-        assert len(history_len_list) == len(
-            impression_len_list
-        ), "Number of rows should match between history and news"
-        assert sum(impression_len_list) == len(
-            news_rev_index
-        ), "Number of impressions should match length of impression list"
+        assert len(history_len_list) == len(impression_len_list), (
+            "Number of rows should match between history and news"
+        )
+        assert sum(impression_len_list) == len(news_rev_index), (
+            "Number of impressions should match length of impression list"
+        )
         self.group_history = group_items(history_rev_index, history_len_list)
         self.batch_size = batch_size
         self.labels = labels

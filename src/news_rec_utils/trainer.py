@@ -30,8 +30,8 @@ from .data_model_helper import (
 )
 from .data_utils import (
     ClassificationTrainDataset,
+    FinalAttentionTrainClassificationDataset,
     FinalAttentionTrainDataset,
-    FinalAttentionTrainInfoNCEDataset,
     attention_attention_train_collate_fn,
     final_attention_train_collate_fn,
     final_attention_train_infonce_collate_fn,
@@ -480,7 +480,8 @@ class AttentionTrainer:
         # )
 
         # self.loss_fn = torch.nn.MarginRankingLoss(2)
-        self.loss_fn = torch.nn.CrossEntropyLoss()
+        # self.loss_fn = torch.nn.CrossEntropyLoss()     # For InfoNCE loss
+        self.loss_fn = torch.nn.BCEWithLogitsLoss()  # For classification
         self.train_batch_size = 512  # get_attention_train_batch_size(
         # self.attention_model, self.optimizer
         # )
@@ -497,16 +498,30 @@ class AttentionTrainer:
         #     max_pos_ratio=max_pos_ratio,
         #     rng=self.rng,
         # )
-        self.train_dataset = FinalAttentionTrainInfoNCEDataset(
+
+        # For InfoNCE loss
+        # self.train_dataset = FinalAttentionTrainInfoNCEDataset(
+        #     history_rev_index=train_history_rev_index,
+        #     history_len_list=train_history_len_list,
+        #     news_rev_index=train_news_rev_index,
+        #     impression_len_list=train_impression_len_list,
+        #     labels=train_labels,
+        #     batch_size=self.train_batch_size,
+        #     num_neg_per_pos=4,
+        #     rng=self.rng,
+        # )
+
+        # For classification loss
+        self.train_dataset = FinalAttentionTrainClassificationDataset(
             history_rev_index=train_history_rev_index,
             history_len_list=train_history_len_list,
             news_rev_index=train_news_rev_index,
             impression_len_list=train_impression_len_list,
             labels=train_labels,
             batch_size=self.train_batch_size,
-            num_neg_per_pos=4,
             rng=self.rng,
         )
+
         self.train_news_embeddings = train_news_embeddings
         if isinstance(train_query_news_embeddings, torch.Tensor):
             self.train_query_news_embeddings = train_query_news_embeddings
@@ -553,15 +568,6 @@ class AttentionTrainer:
             # collate_fn=final_attention_train_collate_fn,
             collate_fn=final_attention_train_infonce_collate_fn,
         )
-        # account_url = os.environ["ACCOUNT_URL"]
-        # container_name = os.environ["CONTAINER_NAME"]
-        # blob_sas_token = os.environ["BLOB_SAS_TOKEN"]
-
-        # self.container = ContainerClient(
-        #     account_url=account_url,
-        #     container_name=container_name,
-        #     credential=blob_sas_token,
-        # )
 
     def _get_val_score(self, res, impression_len_list, labels):
         grouped_preds = rank_group_preds(
@@ -612,20 +618,35 @@ class AttentionTrainer:
             #         self.train_news_embeddings[news_ind_pos_neg].to(DEVICE)
             #     ),
             # )
-            res = F.cosine_similarity(
-                outputs[history_rev_index.unsqueeze(-1).to(DEVICE)],
-                self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
-                dim=-1,
-            )
-            res[news_ind_pos_neg < 0] = torch.tensor(float("-inf"))
+
+            # InfoNCE loss
+            # res = F.cosine_similarity(
+            #     outputs[history_rev_index.unsqueeze(-1).to(DEVICE)],
+            #     self.train_news_embeddings[news_ind_pos_neg].to(DEVICE),
+            #     dim=-1,
+            # )
+            # res[news_ind_pos_neg < 0] = torch.tensor(float("-inf"))
 
             # loss = self.loss_fn(
             #     *torch.chunk(res, 2),
             #     torch.tensor([1], device=DEVICE, dtype=torch.float32),
             # )
-            loss = self.loss_fn(
-                res, torch.zeros(len(res), device=DEVICE, dtype=torch.int64)
+
+            # For InfoNCE loss
+            # loss = self.loss_fn(
+            #     res, torch.zeros(len(res), device=DEVICE, dtype=torch.int64)
+            # )
+            #
+            # Binary Classification Loss
+            res = F.cosine_similarity(
+                outputs[history_rev_index.to(DEVICE)],
+                self.train_news_embeddings[news_ind_pos_neg[:, 0]].to(DEVICE),
+                dim=-1,
             )
+            loss = self.loss_fn(
+                res, news_ind_pos_neg[:, 1].to(device=DEVICE, dtype=res.dtype)
+            )
+
             loss.backward()
             torch.nn.utils.clip_grad_norm_(
                 self.attention_model.parameters(),
