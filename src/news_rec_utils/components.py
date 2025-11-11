@@ -5,6 +5,8 @@ import numpy as np
 import torch
 from dotenv import load_dotenv
 
+from news_rec_utils.fake_class import get_trained_fake_model
+
 from .data_model_helper import (
     apply_token_attn,
     get_classification_baseline_scores,
@@ -228,18 +230,19 @@ class LoadEmbeddingComponent(PipelineComponent):
         "news_dataset",
     }
 
-    def __init__(self, save_dir: Path):
+    def __init__(self, save_dir: Path, embedding_prefix: Optional[str] = None):
         self.save_dir = save_dir
+        self.embedding_prefix = embedding_prefix
 
     def transform(
         self,
         context_dict: dict[str, Any],
     ) -> dict[str, Any]:
         check_req_keys(self.required_keys, context_dict)
-        if "embedding_prefix" in context_dict:
+        if self.embedding_prefix:
             context_dict["news_embeddings"] = torch.load(
                 self.save_dir
-                / f"{context_dict['embedding_prefix']}_{context_dict['news_dataset'].value}.pt",
+                / f"{self.embedding_prefix}_{context_dict['news_dataset'].value}.pt",
                 weights_only=True,
             )
             return context_dict
@@ -377,6 +380,26 @@ class ClassificationComponent(PipelineComponent):
             # self.model = get_classification_head(
             #     self.ckpt_dir / f"Best_model_{self.exp_name}.pt"
             # )
+
+
+class FakeClassificationEvalComponent(PipelineComponent):
+    required_keys = {"news_embeddings", "impression_rev_ind_array"}
+
+    def __init__(self, embedding_model: str, embedding_dim: int):
+        self.model = get_trained_fake_model(embedding_model, embedding_dim)
+
+    def transform(self, context_dict: dict[str, Any]) -> dict[str, Any]:
+        check_req_keys(self.required_keys, context_dict)
+        new_context_dict = context_dict.copy()
+        new_context_dict.update(
+            get_classification_baseline_scores(
+                new_context_dict["news_embeddings"],
+                self.model,
+                new_context_dict["impression_rev_ind_array"][0],
+            )
+        )
+
+        return new_context_dict
 
 
 class AttentionWeightComponent(PipelineComponent):

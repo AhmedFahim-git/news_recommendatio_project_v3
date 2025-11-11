@@ -1,11 +1,19 @@
-from typing import Optional
-from pathlib import Path
 import json
-from concurrent.futures import ProcessPoolExecutor
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import Optional
+
 import numpy as np
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 from tqdm import tqdm
+
 from .config import NUM_WORKERS
 
 
@@ -31,6 +39,20 @@ def mrr_score(y_true, y_score):
     return np.sum(rr_score) / np.sum(y_true)
 
 
+def score_bin_row(label_sub_rank):
+    labels, sub_bin_preds = label_sub_rank
+
+    y_true = np.array(labels, dtype="float32")
+    y_score = np.array(sub_bin_preds, dtype="float32")
+
+    f1_res = f1_score(y_true, y_score)
+    precision = precision_score(y_true, y_score)
+    recall = recall_score(y_true, y_score)
+    accuracy = accuracy_score(y_true, y_score)
+
+    return f1_res, precision, recall, accuracy
+
+
 def score_row(label_sub_rank):
     labels, sub_ranks, ind = label_sub_rank
     lt_len = float(len(labels))
@@ -54,6 +76,58 @@ def score_row(label_sub_rank):
     return auc, mrr, ndcg5, ndcg10
 
 
+def score_flat(
+    flat_preds_input: Sequence[int] | np.ndarray,
+    flat_preds_bin_input: Sequence[int] | np.ndarray,
+    flat_labels_input: Sequence[int] | np.ndarray,
+    num_samples: int,
+) -> dict[str, float]:
+    print("starting flat scoring")
+    # flat_preds = np.concat(preds_input)
+    # flat_labels = np.concat(labels_input)
+
+    # precision, recall, thresholds = precision_recall_curve(flat_labels, flat_preds)
+    # f1 = 2 * (precision * recall) / (precision + recall + 1e-10)
+    # best_threshold = thresholds[np.nanargmax(f1)]
+    #
+    # flat_bin_preds = np.where(flat_preds >= best_threshold, 1, 0)
+
+    auc = float(roc_auc_score(flat_labels_input, flat_preds_input))
+    f1_res = f1_score(flat_labels_input, flat_preds_bin_input)
+    accuracy = accuracy_score(flat_labels_input, flat_preds_bin_input)
+    precision = precision_score(flat_labels_input, flat_preds_bin_input)
+    recall = recall_score(flat_labels_input, flat_preds_bin_input)
+    return {
+        "auc": auc,
+        "f1_score": f1_res,
+        "accuracy": accuracy,
+        "precision": precision,
+        "recall": recall,
+        "num_samples": num_samples,
+    }
+
+
+def score_bin_rank(
+    bin_preds_input: Sequence[Sequence[int]] | np.ndarray,
+    labels_input: Sequence[Sequence[int]] | np.ndarray,
+) -> dict[str, float]:
+    pool_submit = zip(labels_input, bin_preds_input)
+    print("starting scoring")
+
+    with ProcessPoolExecutor(NUM_WORKERS) as executor:
+        f1_res, precision, recall, accuracy = zip(
+            *tqdm(executor.map(score_bin_row, pool_submit), total=len(bin_preds_input))
+        )
+
+    return {
+        "f1_score": np.mean(f1_res).item(),
+        "precision": np.mean(precision).item(),
+        "recall": np.mean(recall).item(),
+        "accuracy": np.mean(accuracy).item(),
+        "num_samples": len(bin_preds_input),
+    }
+
+
 def score(
     preds_input: Sequence[Sequence[int]] | np.ndarray,
     labels_input: Sequence[Sequence[int]] | np.ndarray,
@@ -70,9 +144,9 @@ def score(
 
     if debug_dir and (len(imp_ids) > 0):
         try:
-            assert len(imp_ids) == len(
-                preds_input
-            ), "Number of impression ids should be same as the number of preds"
+            assert len(imp_ids) == len(preds_input), (
+                "Number of impression ids should be same as the number of preds"
+            )
             debug_dir.mkdir(parents=True, exist_ok=True)
             with open(debug_dir / "debug_json.json") as f:
                 json.dump(
