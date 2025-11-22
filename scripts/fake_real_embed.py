@@ -4,7 +4,10 @@ import pandas as pd
 import torch
 from vllm import LLM
 
-embed_model_list = ["intfloat/multilingual-e5-large-instruct"]
+embed_model_list = [
+    # "intfloat/multilingual-e5-large-instruct",
+    "intfloat/e5-mistral-7b-instruct"
+]
 
 
 def make_text_columns(input_df: pd.DataFrame) -> pd.DataFrame:
@@ -60,6 +63,7 @@ def main():
             llm = LLM(
                 model=model,
                 runner="pooling",
+                cpu_offload_gb=2,
                 # max_model_len=500
             )
 
