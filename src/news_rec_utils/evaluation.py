@@ -45,9 +45,9 @@ def score_bin_row(label_sub_rank):
     y_true = np.array(labels, dtype="float32")
     y_score = np.array(sub_bin_preds, dtype="float32")
 
-    f1_res = f1_score(y_true, y_score)
-    precision = precision_score(y_true, y_score)
-    recall = recall_score(y_true, y_score)
+    f1_res = f1_score(y_true, y_score, zero_division=np.nan)
+    precision = precision_score(y_true, y_score, zero_division=np.nan)
+    recall = recall_score(y_true, y_score, zero_division=np.nan)
     accuracy = accuracy_score(y_true, y_score)
 
     return f1_res, precision, recall, accuracy
@@ -68,7 +68,14 @@ def score_row(label_sub_rank):
             )
         y_score.append(score_rslt)
 
-    auc = roc_auc_score(y_true, y_score)
+    y_true_sum = sum(y_true)
+    if (len(y_true) == 1) or (y_true_sum == 0):
+        return np.nan, np.nan, np.nan, np.nan
+
+    if y_true_sum == len(y_true):
+        auc = np.nan
+    else:
+        auc = roc_auc_score(y_true, y_score)
     mrr = mrr_score(y_true, y_score)
     ndcg5 = ndcg_score(y_true, y_score, 5)
     ndcg10 = ndcg_score(y_true, y_score, 10)
@@ -120,10 +127,10 @@ def score_bin_rank(
         )
 
     return {
-        "f1_score": np.mean(f1_res).item(),
-        "precision": np.mean(precision).item(),
-        "recall": np.mean(recall).item(),
-        "accuracy": np.mean(accuracy).item(),
+        "f1_score": np.nanmean(f1_res).item(),
+        "precision": np.nanmean(precision).item(),
+        "recall": np.nanmean(recall).item(),
+        "accuracy": np.nanmean(accuracy).item(),
         "num_samples": len(bin_preds_input),
     }
 
@@ -164,9 +171,9 @@ def score(
         except:
             print("Debug not possible due to error")
     return {
-        "auc": np.mean(aucs).item(),
-        "mrr": np.mean(mrrs).item(),
-        "ndcg5": np.mean(ndcg5s).item(),
-        "ndcg10": np.mean(ndcg10s).item(),
+        "auc": np.nanmean(aucs).item(),
+        "mrr": np.nanmean(mrrs).item(),
+        "ndcg5": np.nanmean(ndcg5s).item(),
+        "ndcg10": np.nanmean(ndcg10s).item(),
         "num_samples": len(preds_input),
     }

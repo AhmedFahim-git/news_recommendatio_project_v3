@@ -14,7 +14,7 @@ from news_rec_utils.components import (
 )
 from news_rec_utils.config import NewsDataset
 from news_rec_utils.data_utils import group_items, load_dataset, rank_group_preds
-from news_rec_utils.evaluation import score_flat
+from news_rec_utils.evaluation import score, score_bin_rank, score_flat
 from news_rec_utils.pipeline import Pipeline
 
 
@@ -28,7 +28,7 @@ def main():
     for _, data in exp_list_df.iterrows():
         exp_name = data["ID"]
         name_parts = exp_name.split("::")
-        exp_name = exp_name + "_Fake_Flat"
+        exp_name = exp_name + "_All"
 
         # exp_name = "Qwen/Qwen3-Embedding-8B_title_50_EOS_Query_Query_Attention Poolingv5_MarginRankingLoss"
 
@@ -73,9 +73,8 @@ def main():
             "e5_title_train_pipeline",
             [
                 ("init_transform", transform_component),
-                # ("fake_model_making", fake_component),
-                ("load_title_component", load_title_component),
-                ("fake_class_component", fake_class_eval_component),
+                # ("load_title_component", load_title_component),
+                # ("fake_class_component", fake_class_eval_component),
                 ("load_embedding", load_component),
                 # ("model_embed", embedding_component),
                 # ("classification", classification_component),
@@ -116,7 +115,29 @@ def main():
                     **val_news_feat_dict,
                 },
             )
-        context_dict["scores"][context_dict["baseline_scores"] < 0] = -1
+        context_dict["train_time"] = -1
+        context_dict["eval_time"] = -1
+        if val_context_dict:
+            val_context_dict["eval_time"] = -1
+        if (log_dir / "train_times.json").exists():
+            with open(log_dir / "train_time.json") as f:
+                train_time_dict = json.load(f)
+                if train_time_dict["exp_name"] == exp_name:
+                    context_dict["train_time"] = train_time_dict["avg_train_time"]
+                    context_dict["eval_time"] = train_time_dict["avg_train_eval_time"]
+                    if val_context_dict:
+                        val_context_dict["eval_time"] = train_time_dict[
+                            "avg_val_eval_time"
+                        ]
+        if context_dict["eval_time"] < 0:
+            with open(log_dir / "val_times.json") as f:
+                for i, line in enumerate(f.readlines()):
+                    if i == 0:
+                        context_dict["eval_time"] = json.loads(line)["val_time"]
+                    elif (i == 1) and val_context_dict:
+                        val_context_dict["eval_time"] = json.loads(line)["val_time"]
+
+        # context_dict["scores"][context_dict["baseline_scores"] < 0] = -1
         context_dict["grouped_scores"] = rank_group_preds(
             context_dict["scores"], context_dict["impression_len_list"]
         )
@@ -134,16 +155,49 @@ def main():
         context_dict["flat_bin_preds"] = np.where(
             context_dict["scores"] >= best_threshold, 1, 0
         )
-        # train_scores = score(context_dict["grouped_scores"], context_dict["labels"])
-        train_scores = score_flat(
+        context_dict["grouped_bin_preds"] = group_items(
+            context_dict["flat_bin_preds"], context_dict["impression_len_list"]
+        )
+
+        context_dict["flat_news_indices"] = np.concat(
+            context_dict["news_impression_index"]
+        )
+        context_dict["flat_news_preds"] = context_dict["scores"][
+            context_dict["flat_news_indices"]
+        ]
+        context_dict["flat_news_bin_preds"] = context_dict["flat_bin_preds"][
+            context_dict["flat_news_indices"]
+        ]
+        context_dict["grouped_news_bin_preds"] = group_items(
+            context_dict["flat_news_bin_preds"],
+            context_dict["news_impression_len_list"],
+        )
+        context_dict["grouped_news_scores"] = rank_group_preds(
+            context_dict["flat_news_preds"], context_dict["news_impression_len_list"]
+        )
+        context_dict["news_labels"] = group_items(
+            context_dict["flat_labels"], context_dict["news_impression_len_list"]
+        )
+
+        train_scores = score(context_dict["grouped_scores"], context_dict["labels"])
+        train_flat_scores = score_flat(
             context_dict["scores"],
             context_dict["flat_bin_preds"],
             context_dict["flat_labels"],
             len(context_dict["grouped_scores"]),
         )
+        train_bin_scores = score_bin_rank(
+            context_dict["grouped_bin_preds"], context_dict["labels"]
+        )
+        train_news_scores = score(
+            context_dict["grouped_news_scores"], context_dict["news_labels"]
+        )
+        train_news_bin_scores = score_bin_rank(
+            context_dict["grouped_news_bin_preds"], context_dict["news_labels"]
+        )
 
         assert val_context_dict
-        val_context_dict["scores"][val_context_dict["baseline_scores"] < 0] = -1
+        # val_context_dict["scores"][val_context_dict["baseline_scores"] < 0] = -1
         val_context_dict["grouped_scores"] = rank_group_preds(
             val_context_dict["scores"], val_context_dict["impression_len_list"]
         )
@@ -154,15 +208,49 @@ def main():
         val_context_dict["flat_bin_preds"] = np.where(
             val_context_dict["scores"] >= best_threshold, 1, 0
         )
+        val_context_dict["grouped_bin_preds"] = group_items(
+            val_context_dict["flat_bin_preds"], val_context_dict["impression_len_list"]
+        )
 
-        # val_scores = score(
-        #     val_context_dict["grouped_scores"], val_context_dict["labels"]
-        # )
-        val_scores = score_flat(
+        val_context_dict["flat_news_indices"] = np.concat(
+            val_context_dict["news_impression_index"]
+        )
+        val_context_dict["flat_news_preds"] = val_context_dict["scores"][
+            val_context_dict["flat_news_indices"]
+        ]
+        val_context_dict["flat_news_bin_preds"] = val_context_dict["flat_bin_preds"][
+            val_context_dict["flat_news_indices"]
+        ]
+        val_context_dict["grouped_news_bin_preds"] = group_items(
+            val_context_dict["flat_news_bin_preds"],
+            val_context_dict["news_impression_len_list"],
+        )
+        val_context_dict["grouped_news_scores"] = rank_group_preds(
+            val_context_dict["flat_news_preds"],
+            val_context_dict["news_impression_len_list"],
+        )
+        val_context_dict["news_labels"] = group_items(
+            val_context_dict["flat_labels"],
+            val_context_dict["news_impression_len_list"],
+        )
+
+        val_scores = score(
+            val_context_dict["grouped_scores"], val_context_dict["labels"]
+        )
+        val_flat_scores = score_flat(
             val_context_dict["scores"],
             val_context_dict["flat_bin_preds"],
             val_context_dict["flat_labels"],
             len(val_context_dict["grouped_scores"]),
+        )
+        val_bin_scores = score_bin_rank(
+            val_context_dict["grouped_bin_preds"], val_context_dict["labels"]
+        )
+        val_news_scores = score(
+            val_context_dict["grouped_news_scores"], val_context_dict["news_labels"]
+        )
+        val_news_bin_scores = score_bin_rank(
+            val_context_dict["grouped_news_bin_preds"], val_context_dict["news_labels"]
         )
 
         with open(log_dir / "final_scores.jsonl", "a") as f:
@@ -172,7 +260,15 @@ def main():
                         "timestamp": datetime.now().isoformat(),
                         "exp_name": exp_name,
                         "train_scores": train_scores,
+                        "train_bin_scores": train_bin_scores,
+                        "train_flat_scores": train_flat_scores,
+                        "train_news_scores": train_news_scores,
+                        "train_news_bin_scores": train_news_bin_scores,
                         "val_scores": val_scores,
+                        "val_bin_scores": val_bin_scores,
+                        "val_flat_scores": val_flat_scores,
+                        "val_news_scores": val_news_scores,
+                        "val_news_bin_scores": val_news_bin_scores,
                     }
                 )
                 + "\n"

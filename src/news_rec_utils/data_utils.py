@@ -178,6 +178,9 @@ def split_impressions_and_history(
     labels = []
     hist_len_list = []
     imp_len_list = []
+    news_imp_list = []
+    news_imp_len_list = []
+    tot_count = 0
     for i in trange(len(impressions), desc="Splitting impressions and history"):
         imp_row = impressions[i]
         hist_row = history[i]
@@ -189,6 +192,8 @@ def split_impressions_and_history(
                     position_dict[news] = cur
                     cur += 1
                     news_list.append(news)
+                    news_imp_list.append([])
+                    news_imp_len_list.append(0)
                 if j < IMPRESSION_MAXLEN:
                     hist_rev_ind.append(position_dict[news])
         else:
@@ -210,8 +215,13 @@ def split_impressions_and_history(
                 position_dict[news] = cur
                 cur += 1
                 news_list.append(news)
+                news_imp_list.append([])
+                news_imp_len_list.append(0)
 
             imp_rev_ind.append(position_dict[news])
+            news_imp_list[position_dict[news]].append(tot_count)
+            news_imp_len_list[position_dict[news]] += 1
+            tot_count += 1
     return {
         "news_list": np.array(news_list),
         "impression_rev_ind_array": np.stack(
@@ -233,6 +243,14 @@ def split_impressions_and_history(
         ),
         "history_len_list": np.array(hist_len_list, dtype=np.int32),
         "labels": np.array(labels, dtype=object),
+        "news_impression_index_org": np.array(news_imp_list, dtype=object),
+        "news_impression_len_list_org": np.array(news_imp_len_list, dtype=np.int32),
+        "news_impression_index": np.array(
+            [i for i in news_imp_list if len(i) > 0], dtype=object
+        ),
+        "news_impression_len_list": np.array(
+            [i for i in news_imp_len_list if i > 0], dtype=np.int32
+        ),
     }
 
 
