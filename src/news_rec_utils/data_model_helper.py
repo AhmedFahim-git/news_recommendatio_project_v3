@@ -1,5 +1,7 @@
+import json
 import sqlite3
 from functools import partial
+from time import time
 from typing import Iterable, Optional
 
 import numpy as np
@@ -190,6 +192,8 @@ def get_cos_sim_scores(
     assert sum(impression_len_list) == len(news_rev_index), (
         "Number of impressions should match length of impression list"
     )
+    grouped_rev_index = group_items(news_rev_index, impression_len_list)
+    start_time = time()
     if isinstance(query_news_embeddings, torch.Tensor):
         history_embeds = get_final_attention_eval(
             history_rev_index, history_len_list, query_news_embeddings, model
@@ -198,7 +202,6 @@ def get_cos_sim_scores(
         history_embeds = get_final_attention_eval(
             history_rev_index, history_len_list, news_embeddings, model
         )
-    grouped_rev_index = group_items(news_rev_index, impression_len_list)
     result_list = []
     with torch.no_grad():
         for i, sub_list in enumerate(grouped_rev_index):
@@ -240,6 +243,9 @@ def get_cos_sim_scores(
             #     .detach()
             #     .cpu()
             # )
+    end_time = time()
+    with open("logs/val_times.json", "a") as f:
+        f.write(json.dumps({"val_time": start_time - end_time}) + "\n")
     return torch.cat(result_list)
 
 

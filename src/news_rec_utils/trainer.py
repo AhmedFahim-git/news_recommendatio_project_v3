@@ -5,6 +5,7 @@ import sqlite3
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from time import time
 from typing import Optional
 
 import numpy as np
@@ -636,7 +637,7 @@ class AttentionTrainer:
             loss = self.loss_fn(
                 res, torch.zeros(len(res), device=DEVICE, dtype=torch.int64)
             )
-            #
+
             # Binary Classification Loss
             # res = F.cosine_similarity(
             #     outputs[history_rev_index.to(DEVICE)],
@@ -664,8 +665,15 @@ class AttentionTrainer:
         num_epochs,
     ):
         best_val_score = -np.inf
+        if self.log_dir:
+            with open(self.log_dir / "val_times.json", "w") as f:
+                f.write("")
+        times = []
         for i in range(num_epochs):
+            start_time = time()
             train_epoch_loss = self.train_one_epoch()
+            end_time = time()
+            times.append(end_time - start_time)
             train_eval_score = self._get_val_score(
                 self.train_eval_score_func(),
                 self.train_impression_len_list,
@@ -713,6 +721,29 @@ class AttentionTrainer:
                         + "\n"
                     )
             mean_val_score = float(np.mean(list(val_eval_score.values())[:-1]))
+            if self.log_dir:
+                with open(self.log_dir / "val_times.json") as f:
+                    train_eval_times = []
+                    val_eval_times = []
+                    for i, line in enumerate(f.readlines()):
+                        if (i % 2) == 0:
+                            train_eval_times.append(json.loads(line)["val_time"])
+                        else:
+                            val_eval_times.append(json.loads(line)["val_time"])
+
+                with open(self.log_dir / "val_times.json", "w") as f:
+                    f.write("")
+                with open(self.log_dir / "train_times.json", "w") as f:
+                    f.write(
+                        json.dumps(
+                            {
+                                "exp_name": self.exp_name,
+                                "avg_train_time": np.mean(times).item(),
+                                "avg_train_eval_time": np.mean(train_eval_times).item(),
+                                "avg_val_eval_time": np.mean(val_eval_times).item(),
+                            }
+                        )
+                    )
             if self.ckpt_dir:
                 self.ckpt_dir.mkdir(parents=True, exist_ok=True)
                 torch.save(
