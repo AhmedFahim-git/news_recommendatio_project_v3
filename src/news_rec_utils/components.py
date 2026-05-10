@@ -756,6 +756,9 @@ class AttentionComponent(PipelineComponent):
                 torch.load(self.ckpt_dir / "Best_model.pt", weights_only=True)
             )
             self.attention_model.to(device="cuda")
+            torch.save(
+                self.attention_model.state_dict(), self.ckpt_dir / f"{self.exp_name}.pt"
+            )
             # self.attention_model = get_final_attention_model(
             #     self.ckpt_dir / f"Best_model_{self.exp_name}.pt"
             # )

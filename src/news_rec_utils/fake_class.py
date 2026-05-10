@@ -1,3 +1,6 @@
+import os
+from time import time
+
 import torch
 import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
@@ -40,12 +43,16 @@ def get_trained_fake_model(embedding_model: str, embedding_dim: int):
     loss_fn = torch.nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
 
-    rl = torch.load(
-        f"fake_real_embed/{embedding_model}_real_title.pt", weights_only=True
-    )
-    fk = torch.load(
-        f"fake_real_embed/{embedding_model}_fake_title.pt", weights_only=True
-    )
+    if os.environ.get("MyFlag", "0") == "1":
+        rl = torch.rand((21417, embedding_dim))
+        fk = torch.rand((23481, embedding_dim))
+    else:
+        rl = torch.load(
+            f"fake_real_embed/{embedding_model}_real_title.pt", weights_only=True
+        )
+        fk = torch.load(
+            f"fake_real_embed/{embedding_model}_fake_title.pt", weights_only=True
+        )
 
     combined = torch.concat([rl, fk])
     labels = torch.concat([torch.zeros(len(rl)), torch.ones(len(fk))])
@@ -57,16 +64,20 @@ def get_trained_fake_model(embedding_model: str, embedding_dim: int):
 
     train_dl = DataLoader(train_ds, TRAIN_BATCH_SIZE, True, num_workers=4)
     val_dl = DataLoader(val_ds, EVAL_BATCH_SIZE, False, num_workers=4)
+    time_taken = 0
 
     for i in range(5):
         optimizer.zero_grad()
         model.train()
+        start = time()
         for X, y in train_dl:
             output = model(X.to("cuda"))
             loss = loss_fn(output.squeeze(), y.to("cuda"))
             loss.backward()
             optimizer.step()
             optimizer.zero_grad()
+        end = time()
+        time_taken += end - start
         model.eval()
         val_outputs = []
         with torch.no_grad():
@@ -76,4 +87,5 @@ def get_trained_fake_model(embedding_model: str, embedding_dim: int):
             labels[val_indices].numpy(), torch.concat(val_outputs).numpy()
         )
         print(f"Epoch {i + 1}: Val AUC: {auc_score}")
+    print(f"Time taken for {embedding_dim} is {time_taken}")
     return model

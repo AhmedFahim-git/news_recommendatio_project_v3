@@ -674,16 +674,22 @@ class AttentionTrainer:
             train_epoch_loss = self.train_one_epoch()
             end_time = time()
             times.append(end_time - start_time)
-            train_eval_score = self._get_val_score(
-                self.train_eval_score_func(),
-                self.train_impression_len_list,
-                self.train_labels,
-            )
-            val_eval_score = self._get_val_score(
-                self.val_eval_score_func(),
-                self.val_impression_len_list,
-                self.val_labels,
-            )
+            if not self.ckpt_dir:
+                # self.train_eval_score_func()
+                # self.val_eval_score_func()
+                train_eval_score = {"a": 2, "b": 3, "c": 4}
+                val_eval_score = {"b": 2, "a": 3, "c": 3}
+            else:
+                train_eval_score = self._get_val_score(
+                    self.train_eval_score_func(),
+                    self.train_impression_len_list,
+                    self.train_labels,
+                )
+                val_eval_score = self._get_val_score(
+                    self.val_eval_score_func(),
+                    self.val_impression_len_list,
+                    self.val_labels,
+                )
 
             print(
                 i + 1,
@@ -722,14 +728,15 @@ class AttentionTrainer:
                     )
             mean_val_score = float(np.mean(list(val_eval_score.values())[:-1]))
             if self.log_dir:
-                with open(self.log_dir / "val_times.json") as f:
-                    train_eval_times = []
-                    val_eval_times = []
-                    for i, line in enumerate(f.readlines()):
-                        if (i % 2) == 0:
-                            train_eval_times.append(json.loads(line)["val_time"])
-                        else:
-                            val_eval_times.append(json.loads(line)["val_time"])
+                if self.ckpt_dir:
+                    with open(self.log_dir / "val_times.json") as f:
+                        train_eval_times = []
+                        val_eval_times = []
+                        for i, line in enumerate(f.readlines()):
+                            if (i % 2) == 0:
+                                train_eval_times.append(json.loads(line)["val_time"])
+                            else:
+                                val_eval_times.append(json.loads(line)["val_time"])
 
                 with open(self.log_dir / "val_times.json", "w") as f:
                     f.write("")
@@ -739,8 +746,8 @@ class AttentionTrainer:
                             {
                                 "exp_name": self.exp_name,
                                 "avg_train_time": np.mean(times).item(),
-                                "avg_train_eval_time": np.mean(train_eval_times).item(),
-                                "avg_val_eval_time": np.mean(val_eval_times).item(),
+                                # "avg_train_eval_time": np.mean(train_eval_times).item(),
+                                # "avg_val_eval_time": np.mean(val_eval_times).item(),
                             }
                         )
                     )

@@ -6,15 +6,25 @@ from vllm import LLM
 
 embed_model_list = [
     # "intfloat/multilingual-e5-large-instruct",
-    "intfloat/e5-mistral-7b-instruct"
+    # "intfloat/e5-mistral-7b-instruct",
+    # "BAAI/bge-m3",
+    "BAAI/bge-large-en-v1.5",
+    # "Qwen/Qwen3-Embedding-8B",
+    # "Qwen/Qwen3-Embedding-4B",
+    # "Qwen/Qwen3-Embedding-0.6B",
+    # "nvidia/NV-Embed-v2",
+    # "avsolatorio/GIST-large-Embedding-v0",
+    # "WhereIsAI/UAE-Large-V1",
+    # "mixedbread-ai/mxbai-embed-large-v1"
 ]
 
 
 def make_text_columns(input_df: pd.DataFrame) -> pd.DataFrame:
     input_df = input_df.copy()
     input_df["title_text"] = input_df.apply(
-        lambda x: "Instruct: Given a news article that the user has read, retrieve news articles that the user would also read \nQuery: "
-        + f"News Title: {x['title']}",
+        # lambda x: "Instruct: Given a news article that the user has read, retrieve news articles that the user would also read \nQuery: "
+        # + f"News Title: {x['title']}",
+        lambda x: f"News Title: {x['title']}",
         axis=1,
     )
     input_df["title_cat_text"] = input_df.apply(
@@ -63,8 +73,8 @@ def main():
             llm = LLM(
                 model=model,
                 runner="pooling",
-                cpu_offload_gb=2,
-                # max_model_len=500
+                # cpu_offload_gb=2,
+                max_model_len=500,
             )
 
             save_embeds(llm, real, model_str_part + "_real")

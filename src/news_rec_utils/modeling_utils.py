@@ -682,9 +682,10 @@ def get_embed_from_model(
     text_maxlen: int,
     text_collate_fn: Callable[[Iterable[str]], BatchEncoding],
 ):
-    text_batch_size = int(
-        get_text_inference_batch_size(model, text_maxlen)  # * 0.75
-    )  # - 300
+    # text_batch_size = int(
+    #     get_text_inference_batch_size(model, text_maxlen)  # * 0.75
+    # )  # - 300
+    text_batch_size = 20
     print(f"Batch size for text of {text_maxlen}: {text_batch_size}")
     text_dataloader = DataLoader(
         text_dataset,

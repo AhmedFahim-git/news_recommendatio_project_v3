@@ -1,4 +1,5 @@
 from enum import Enum
+
 import torch
 
 
@@ -35,7 +36,7 @@ MODEL_PATH = "intfloat/e5-mistral-7b-instruct"
 
 # MODEL_PATH = "Alibaba-NLP/gte-large-en-v1.5"
 
-NEWS_TEXT_MAXLEN = 700  # Actually close to 600
+NEWS_TEXT_MAXLEN = 500  # Actually close to 600
 
 EMBEDDING_DIM = 4096
 

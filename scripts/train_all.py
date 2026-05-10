@@ -8,7 +8,6 @@ from sklearn.metrics import precision_recall_curve
 
 from news_rec_utils.components import (
     AttentionComponent,
-    FakeClassificationEvalComponent,
     LoadEmbeddingComponent,
     TransformData,
 )
@@ -22,15 +21,23 @@ def main():
     data_dir = Path("data")
     log_dir = Path("logs")
     ckpt_root_dir = Path("models")
-    save_dir = Path("embeddings")
+    # save_dir = Path("embeddings")
+    save_dir = Path("data/zh")
 
-    exp_list_df = pd.read_csv("exp_list.csv")
+    if (log_dir / "final_scores.jsonl").exists():
+        with open(log_dir / "final_scores.jsonl") as f:
+            prev_exps = set([json.loads(line)["exp_name"] for line in f])
+    else:
+        prev_exps = set()
+
+    exp_list_df = pd.read_csv("exp_list_lang.csv")
     for _, data in exp_list_df.iterrows():
         exp_name = data["ID"]
         name_parts = exp_name.split("::")
-        exp_name = exp_name + "_All"
 
         # exp_name = "Qwen/Qwen3-Embedding-8B_title_50_EOS_Query_Query_Attention Poolingv5_MarginRankingLoss"
+
+        exp_name = exp_name + "_fs_zh"  # For fs lang
 
         rng = np.random.default_rng(1234)
         train_behaviors, train_news_feat_dict = load_dataset(
@@ -45,17 +52,18 @@ def main():
         #     embedding_model=name_parts[0].replace("query_", ""),
         #     embedding_dim=int(name_parts[2]),
         # )
-        load_title_component = LoadEmbeddingComponent(
-            save_dir, embedding_prefix=f"{name_parts[0]}_title"
-        )
-        fake_class_eval_component = FakeClassificationEvalComponent(
-            embedding_model=name_parts[0].replace("query_", ""),
-            embedding_dim=int(name_parts[2]),
-        )
+        # load_title_component = LoadEmbeddingComponent(
+        #     save_dir, embedding_prefix=f"{name_parts[0]}_title"
+        # )
+        # fake_class_eval_component = FakeClassificationEvalComponent(
+        #     embedding_model=name_parts[0].replace("query_", ""),
+        #     embedding_dim=int(name_parts[2]),
+        # )
         # embedding_component = EmbeddingsComponent(MODEL_PATH)
         load_component = LoadEmbeddingComponent(
             save_dir, embedding_prefix="_".join(name_parts[:2])
         )
+        attention_model_path = ckpt_root_dir / "attention_model" / f"{exp_name}.pt"
 
         attention_only_component = AttentionComponent(
             log_dir=log_dir,
@@ -65,6 +73,9 @@ def main():
             embedding_dim=int(name_parts[2]),
             learning_rate=-1 if len(name_parts) == 5 else float(name_parts[-1]),
             exp_name=exp_name,
+            attention_model_path=attention_model_path
+            if attention_model_path.exists()
+            else None,
             # max_neg_ratio=1 / 5,
             rng=rng,
         )
@@ -85,7 +96,12 @@ def main():
             ],
             use_cache=False,
         )
-        if name_parts[4] == "Mean_model":
+        # exp_name = exp_name + "_zs_vi"
+        if exp_name in prev_exps:
+            continue
+        print(exp_name)
+
+        if (name_parts[4] == "Mean_model") or attention_model_path.exists():
             context_dict, val_context_dict = train_pipeline.transform(
                 context_dict={
                     "news_dataset": NewsDataset.MINDsmall_train,
@@ -120,7 +136,7 @@ def main():
         if val_context_dict:
             val_context_dict["eval_time"] = -1
         if (log_dir / "train_times.json").exists():
-            with open(log_dir / "train_time.json") as f:
+            with open(log_dir / "train_times.json") as f:
                 train_time_dict = json.load(f)
                 if train_time_dict["exp_name"] == exp_name:
                     context_dict["train_time"] = train_time_dict["avg_train_time"]
@@ -137,7 +153,9 @@ def main():
                     elif (i == 1) and val_context_dict:
                         val_context_dict["eval_time"] = json.loads(line)["val_time"]
 
-        # context_dict["scores"][context_dict["baseline_scores"] < 0] = -1
+        # context_dict["scores"][
+        #     context_dict["baseline_scores"] < 0
+        # ] = -1  # This is for fake news filter
         context_dict["grouped_scores"] = rank_group_preds(
             context_dict["scores"], context_dict["impression_len_list"]
         )
@@ -197,7 +215,9 @@ def main():
         )
 
         assert val_context_dict
-        # val_context_dict["scores"][val_context_dict["baseline_scores"] < 0] = -1
+        # val_context_dict["scores"][
+        #     val_context_dict["baseline_scores"] < 0
+        # ] = -1  # This is for fake news filter
         val_context_dict["grouped_scores"] = rank_group_preds(
             val_context_dict["scores"], val_context_dict["impression_len_list"]
         )

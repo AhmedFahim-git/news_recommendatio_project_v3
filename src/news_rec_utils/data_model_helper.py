@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 from functools import partial
 from time import time
@@ -107,7 +108,9 @@ def get_classification_preds(
 def get_classification_baseline_scores(
     news_embeddings: torch.Tensor, model: torch.nn.Module, news_rev_index: np.ndarray
 ) -> dict[str, np.ndarray]:
+    start = time()
     classification_preds = get_classification_preds(news_embeddings, model)
+    print(f"Time taken: {time() - start}")
     print("Classification inference scores obtained")
     return {
         "classification_preds": classification_preds,
@@ -245,7 +248,7 @@ def get_cos_sim_scores(
             # )
     end_time = time()
     with open("logs/val_times.json", "a") as f:
-        f.write(json.dumps({"val_time": start_time - end_time}) + "\n")
+        f.write(json.dumps({"val_time": end_time - start_time}) + "\n")
     return torch.cat(result_list)
 
 
@@ -344,6 +347,9 @@ def get_final_only_attention_score(
 
     scores = history_score
     # scores[history_bool.repeat(imp_len_list)] = history_score
+    if os.environ.get("MyFlag", "0") == "1":
+        print("Here i am")
+        return {"scores": 3, "grouped_scores": 4}
     grouped_scores = rank_group_preds(scores, impression_len_list)
     return {"scores": scores, "grouped_scores": grouped_scores}
 
